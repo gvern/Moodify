@@ -63,9 +63,10 @@ function trackCard(track, reasons) {
   if (reasons) info.append(element("small", reasons.join(" · ")));
   if (reasons) info.style.gridColumn = "2";
   card.append(info);
-  if (track.url) {
-    const link = element("a", "Ouvrir dans Spotify");
-    link.href = track.url;
+  const action = trackAction(track);
+  if (action) {
+    const link = element("a", action.label);
+    link.href = action.url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
     card.append(link);
@@ -260,8 +261,124 @@ let djQueue = [];
 let djRevision = 0;
 let djMoment = "";
 let djPresent = [];
+let spotify = {configured: false, connected: false};
+const services = {spotify: "Spotify", apple: "Apple Music", deezer: "Deezer", youtube: "YouTube Music"};
+const sessionKey = "moodify-dj-v1";
 
-get("dj-add").onclick = () => {
+function readLocal(storage, key) {
+  try { return JSON.parse(storage.getItem(key)); } catch { return null; }
+}
+
+function storeLocal(storage, key, value) {
+  try { storage.setItem(key, JSON.stringify(value)); } catch { /* Storage is optional. */ }
+}
+
+const savedService = readLocal(localStorage, "moodify-service");
+if (Object.hasOwn(services, savedService)) get("service").value = savedService;
+
+function trackAction(track) {
+  const service = get("service").value;
+  const query = encodeURIComponent([track.title, track.artist].filter(Boolean).join(" "));
+  const search = {
+    spotify: `https://open.spotify.com/search/${query}`,
+    apple: `https://music.apple.com/fr/search?term=${query}`,
+    deezer: `https://www.deezer.com/fr/search/${query}`,
+    youtube: `https://music.youtube.com/search?q=${query}`,
+  };
+  if (service === "spotify" && /^spotify:track:[A-Za-z0-9]{22}$/.test(track.id)) {
+    return {url: `https://open.spotify.com/track/${track.id.slice(14)}`, label: "Ouvrir dans Spotify"};
+  }
+  return {url: search[service], label: `Chercher sur ${services[service]}`};
+}
+
+function collectGuests() {
+  return [...get("dj-guests").children].map(row => {
+    const fields = Object.fromEntries([...row.querySelectorAll("input")].map(input => [input.dataset.field, input.value.trim()]));
+    return {
+      name: fields.name,
+      likes: fields.likes.split(",").map(value => value.trim()).filter(Boolean),
+      avoid: fields.avoid.split(",").map(value => value.trim()).filter(Boolean),
+    };
+  });
+}
+
+function saveDj() {
+  storeLocal(sessionStorage, sessionKey, {
+    moment: djMoment, present: djPresent, queue: djQueue,
+    history: [...djHistory], guests: collectGuests(),
+    profile: get("dj-profile").value, phase: get("dj-phase").value,
+    length: get("dj-length").value, context: get("dj-context").value,
+    saved: Date.now(),
+  });
+}
+
+function updatePlayback() {
+  const track = djQueue[0]?.track;
+  get("dj-hero").hidden = !track;
+  if (!track) return;
+  get("dj-next-title").textContent = track.title;
+  get("dj-next-artist").textContent = [track.artist, track.album].filter(Boolean).join(" · ");
+  get("dj-play").textContent = get("service").value === "spotify" && spotify.connected ?
+    "Lancer le set" : trackAction(track).label;
+}
+
+async function refreshSpotify() {
+  spotify = await api("/api/playback/spotify");
+  get("spotify-connect").hidden = !spotify.configured || spotify.connected;
+  get("spotify-disconnect").hidden = !spotify.connected;
+  get("spotify-status").textContent = spotify.connected ? "Spotify Connect est connecté." :
+    spotify.configured ? "Connecte Spotify pour lancer le set sur ton appareil actif." :
+      "Spotify s’ouvre par lien. Le lancement du set nécessite de configurer Spotify Connect.";
+  updatePlayback();
+}
+
+get("spotify-disconnect").onclick = async () => {
+  try {
+    await api("/api/playback/spotify/disconnect", {method: "POST", headers: {"X-Moodify": "1"}});
+    await refreshSpotify();
+  } catch (error) {
+    get("spotify-status").textContent = error.message;
+  }
+};
+
+get("dj-play").onclick = async () => {
+  if (!djQueue.length) return;
+  const status = get("playback-status");
+  if (get("service").value !== "spotify" || !spotify.connected) {
+    window.open(trackAction(djQueue[0].track).url, "_blank", "noopener,noreferrer");
+    return;
+  }
+  const uris = djQueue.map(item => item.track.id).filter(id => /^spotify:track:[A-Za-z0-9]{22}$/.test(id));
+  get("dj-play").disabled = true;
+  try {
+    await api("/api/playback/spotify/play", {
+      method: "POST", headers: {"Content-Type": "application/json", "X-Moodify": "1"},
+      body: JSON.stringify({uris}),
+    });
+    status.textContent = "Spotify a accepté le lancement du set.";
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    get("dj-play").disabled = false;
+  }
+};
+
+get("service").onchange = () => {
+  storeLocal(localStorage, "moodify-service", get("service").value);
+  get("playback-status").textContent = "";
+  get("suggestions").replaceChildren();
+  renderDj();
+  render();
+};
+
+document.querySelectorAll("[data-energy]").forEach(button => {
+  button.onclick = () => {
+    get("dj-profile").value = button.dataset.energy;
+    composeDj();
+  };
+});
+
+function addGuest(initial = {}) {
   const parent = get("dj-guests");
   if (parent.children.length >= 20) return;
   const guest = element("fieldset");
@@ -275,6 +392,7 @@ get("dj-add").onclick = () => {
     const input = element("input");
     input.dataset.field = field;
     input.placeholder = placeholder;
+    input.value = initial[field] || "";
     input.maxLength = field === "name" ? 60 : 1000;
     input.required = field === "name";
     wrapper.append(input);
@@ -285,8 +403,10 @@ get("dj-add").onclick = () => {
   remove.onclick = () => guest.remove();
   guest.append(remove);
   parent.append(guest);
-  guest.querySelector("input").focus();
-};
+  return guest;
+}
+
+get("dj-add").onclick = () => addGuest()?.querySelector("input").focus();
 
 function djAction(label, action) {
   const button = element("button", label);
@@ -340,6 +460,8 @@ function renderDj() {
     queue.append(row);
   });
   get("dj-reset").hidden = !djHistory.size && !djQueue.length;
+  updatePlayback();
+  saveDj();
 }
 
 function resetDj() {
@@ -369,14 +491,7 @@ async function composeDj() {
     return;
   }
   const revision = ++djRevision;
-  const guests = [...get("dj-guests").children].map(row => {
-    const fields = Object.fromEntries([...row.querySelectorAll("input")].map(input => [input.dataset.field, input.value.trim()]));
-    return {
-      name: fields.name,
-      likes: fields.likes.split(",").map(value => value.trim()).filter(Boolean),
-      avoid: fields.avoid.split(",").map(value => value.trim()).filter(Boolean),
-    };
-  });
+  const guests = collectGuests();
   const button = get("dj-build");
   button.disabled = true;
   get("dj-status").textContent = "Composition en cours…";
@@ -463,4 +578,29 @@ get("timeline").onsubmit = async event => {
 };
 
 api("/api/timeline").then(renderTimeline).catch(error => { get("timeline-status").textContent = error.message; });
-refresh().then(composeDj).catch(error => { get("status").textContent = error.message; });
+function restoreDj() {
+  const saved = readLocal(sessionStorage, sessionKey);
+  if (!saved || Date.now() - saved.saved > 12 * 60 * 60 * 1000) return false;
+  const catalog = new Map(data.catalog.tracks.map(track => [track.id, track]));
+  djQueue = saved.queue.filter(item => catalog.has(item.track.id)).map(item => ({...item, track: catalog.get(item.track.id)}));
+  for (const [id, label] of saved.history) if (catalog.has(id)) djHistory.set(id, label);
+  djMoment = saved.moment;
+  djPresent = saved.present;
+  get("dj-profile").value = saved.profile;
+  get("dj-context").value = saved.context;
+  get("dj-phase").value = saved.phase;
+  get("dj-length").value = saved.length;
+  for (const guest of saved.guests) addGuest({name: guest.name, likes: guest.likes.join(", "), avoid: guest.avoid.join(", ")});
+  if (!djQueue.length) return false;
+  get("dj-status").textContent = `${djMoment} · ${djQueue.length} titre(s) à suivre.`;
+  renderDj();
+  return true;
+}
+
+refreshSpotify().catch(error => { get("spotify-status").textContent = error.message; });
+const spotifyResult = new URLSearchParams(location.search).get("spotify");
+if (spotifyResult && spotifyResult !== "connected") {
+  get("settings").open = true;
+  get("status").textContent = "Connexion Spotify interrompue. Tu peux réessayer depuis les réglages.";
+}
+refresh().then(() => { if (!restoreDj()) composeDj(); }).catch(error => { get("status").textContent = error.message; });

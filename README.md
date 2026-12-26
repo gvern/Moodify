@@ -62,3 +62,32 @@ Dans **Chronologie d’écoute**, ajoute des dates pour une phase de vie ou une 
 Quand tu indiques les personnes présentes, le classement peut utiliser les périodes historiques associées à ces personnes et les retours des sessions où le même groupe était renseigné. Un retour caractérise le set du groupe, sans attribuer un avis individuel. Les associations historiques proviennent des repères saisis et ne confirment pas la présence à une écoute précise. Utilise des pseudonymes distincts pour les personnes qui portent le même prénom.
 
 L’ambiance et l’énergie du morceau sont alimentées en priorité par les étiquettes. À défaut, un nom de playlist comprenant une étiquette explicite comme « calme » ou « dansant » peut fournir un indice, signalé dans la file. En cas d’indices contradictoires, l’énergie reste inconnue. Cette estimation n’analyse pas l’audio.
+
+## Lecture et services
+
+Le mode DJ affiche le premier titre, garde sa file dans le même onglet et permet d’ajuster l’énergie en un geste. Le service d’écoute choisi est conservé dans le navigateur. Spotify ouvre directement le morceau quand son URI est connue. Apple Music, Deezer et YouTube Music proposent une recherche titre + artiste. Ces recherches peuvent afficher plusieurs versions et ne synchronisent ni les comptes ni les playlists. Le catalogue importé dans Moodify reste indépendant du service choisi pour ouvrir un titre.
+
+### Lancer une file via Spotify Connect
+
+Active cette option avec une application Spotify Developer autorisée pour ton compte, un abonnement Premium et un appareil Spotify actif. Pour un essai local, enregistre exactement le callback affiché ci-dessous dans le tableau de bord Spotify. Pour un accès depuis l’iPhone, configure une origine HTTPS privée avec le même chemin de callback. Héberge Moodify derrière un accès authentifié avant de l’exposer à d’autres appareils.
+
+```bash
+export MOODIFY_SESSION_KEY="$(python -c 'import secrets; print(secrets.token_hex(32))')"
+export MOODIFY_SPOTIFY_CLIENT_ID="identifiant-de-ton-application"
+export MOODIFY_SPOTIFY_REDIRECT="http://127.0.0.1:5000/api/playback/spotify/callback"
+python main.py
+```
+
+Dans **Bibliothèque et services**, choisis **Connecter Spotify**. Le navigateur autorise seulement le pilotage de la lecture. Moodify garde les jetons sur le serveur local dans SQLite, distincts des données d’écoute. Garde la même clé de session entre les redémarrages et protège les permissions de la base. **Déconnecter Spotify** supprime le jeton de ce navigateur dans Moodify. Pour révoquer l’autorisation côté Spotify, utilise les paramètres du compte Spotify.
+
+**Lancer le set** envoie l’ordre courant à Spotify Connect. Les modifications suivantes s’appliquent à Moodify et peuvent être envoyées en relançant la file. L’intégration ne lit pas le statut de lecture réel. Apple Music MusicKit reste une piste pour lecture et playlists après autorisation. Deezer et YouTube Music utilisent seulement des liens de recherche pour l’instant.
+
+### Évaluer les recommandations d’historique
+
+```bash
+python evaluate.py ~/.moodify/library.sqlite3 --cutoff 2026-09-01
+```
+
+Le banc d’essai entraîne ses statistiques sur les écoutes antérieures à la date et compare l’ordre Moodify à un classement par fréquence au même moment. Il indique la couverture, le taux de présence dans la sélection et le rang réciproque moyen. Les morceaux entendus pour la première fois après la coupure sont comptés à part. Ce test mesure la capacité à retrouver les réécoutes passées. Il ne valide pas les découvertes ni l’adéquation pendant une vraie soirée.
+
+Pour voir directement l’interface avec des données fictives, lance `python main.py --demo`. La démo utilise une base temporaire indépendante et écoute sur `127.0.0.1`.

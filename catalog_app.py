@@ -12,21 +12,27 @@ from flask import Flask, jsonify, render_template, request
 
 from dj import PROFILES, build_set, infer_context
 from library import audit, normalize, parse_exports, rank
+from spotify_playback import register_spotify
 from timeline import intervals, validate_timeline
 from history import history_summary, history_tracks, initialize_history, parse_history, preferences
 
 
-def create_app(database=None):
+def create_app(database=None, *, demo=False):
     app = Flask(__name__, static_url_path="/assets")
+    app.secret_key = os.getenv("MOODIFY_SESSION_KEY")
+    app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax",
+                      SESSION_COOKIE_SECURE=os.getenv("MOODIFY_SPOTIFY_REDIRECT", "").startswith("https://"))
     app.config["MAX_CONTENT_LENGTH"] = 48 * 1024 * 1024
     history_zone = ZoneInfo(os.getenv("MOODIFY_HISTORY_TZ", "Europe/Paris"))
     database = Path(database or os.getenv("MOODIFY_DB", "~/.moodify/library.sqlite3")).expanduser()
 
     @contextmanager
     def connect():
-        database.parent.mkdir(parents=True, exist_ok=True)
+        database.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         connection = sqlite3.connect(database)
         try:
+            if app.secret_key and os.getenv("MOODIFY_SPOTIFY_CLIENT_ID") and os.name == "posix":
+                database.chmod(0o600)
             with connection:
                 connection.execute("CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
                 connection.execute("CREATE TABLE IF NOT EXISTS tags (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
@@ -39,6 +45,7 @@ def create_app(database=None):
                     track_id TEXT NOT NULL, guests TEXT NOT NULL,
                     played INTEGER NOT NULL, skipped INTEGER NOT NULL, PRIMARY KEY (track_id, guests)
                 )""")
+                connection.execute("CREATE TABLE IF NOT EXISTS spotify_tokens (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
                 initialize_history(connection)
                 yield connection
         finally:
@@ -275,4 +282,5 @@ def create_app(database=None):
     def too_large(_):
         return jsonify(error="L’import dépasse 48 Mo."), 413
 
+    register_spotify(app, connect, enabled=not demo)
     return app

@@ -1,4 +1,7 @@
 from io import BytesIO
+import json
+from urllib.parse import parse_qs, urlsplit
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -132,6 +135,37 @@ class CatalogTest(unittest.TestCase):
         self.demo()
         self.assertEqual(self.client.get("/api/catalog").json["history"]["events"], 3)
         self.assertEqual(self.client.post("/api/history").status_code, 403)
+
+    def test_spotify_connect_binds_callback_and_submits_queue(self):
+        with TemporaryDirectory() as directory, patch.dict("os.environ", {
+            "MOODIFY_SESSION_KEY": "test-key-not-for-deployment", "MOODIFY_SPOTIFY_CLIENT_ID": "test-client",
+            "MOODIFY_SPOTIFY_REDIRECT": "http://127.0.0.1:5000/api/playback/spotify/callback",
+        }), patch("spotify_playback.spotify_request", side_effect=[
+            (200, {"access_token": "fixture-token", "expires_in": 3600, "refresh_token": "fixture-refresh"}),
+            (204, None),
+        ]) as transport:
+            client = create_app(Path(directory) / "spotify.sqlite").test_client()
+            track = "spotify:track:DEMO000000000000000001"
+            headers = {"X-Moodify": "1"}
+            play = "/api/playback/spotify/play"
+            self.assertEqual(client.post(play, headers=headers, json={"uris": [track]}).status_code, 401)
+            start = client.get("/api/playback/spotify/connect")
+            fields = parse_qs(urlsplit(start.location).query)
+            self.assertEqual(fields["code_challenge_method"], ["S256"])
+            self.assertEqual(fields["scope"], ["user-modify-playback-state"])
+            callback = client.get("/api/playback/spotify/callback", query_string={"code": "fixture", "state": "bad"})
+            self.assertIn("cancelled", callback.location)
+            self.assertEqual(transport.call_count, 0)
+            start = client.get("/api/playback/spotify/connect")
+            state = parse_qs(urlsplit(start.location).query)["state"][0]
+            callback = client.get("/api/playback/spotify/callback", query_string={"code": "fixture", "state": state})
+            self.assertIn("connected", callback.location)
+            self.assertEqual(client.post(play, json={"uris": [track]}).status_code, 403)
+            self.assertEqual(client.post(play, headers=headers, json={"uris": ["https://example.com"]}).status_code, 400)
+            self.assertTrue(client.post(play, headers=headers, json={"uris": [track]}).json["started"])
+            self.assertEqual(json.loads(transport.call_args.kwargs["body"]), {"uris": [track]})
+            self.assertFalse(client.post("/api/playback/spotify/disconnect", headers=headers).json["connected"])
+            self.assertEqual(client.post(play, headers=headers, json={"uris": [track]}).status_code, 401)
 
     def test_invalid_import_keeps_previous_catalog(self):
         self.demo()
