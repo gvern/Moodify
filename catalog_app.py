@@ -4,18 +4,21 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from flask import Flask, jsonify, render_template, request
 
 from dj import PROFILES, build_set, infer_context
 from library import audit, parse_exports, rank
+from history import history_summary, history_tracks, initialize_history, parse_history, preferences
 
 
 def create_app(database=None):
     app = Flask(__name__, static_url_path="/assets")
     app.config["MAX_CONTENT_LENGTH"] = 48 * 1024 * 1024
+    history_zone = ZoneInfo(os.getenv("MOODIFY_HISTORY_TZ", "Europe/Paris"))
     database = Path(database or os.getenv("MOODIFY_DB", "~/.moodify/library.sqlite3")).expanduser()
 
     @contextmanager
@@ -30,6 +33,7 @@ def create_app(database=None):
                     track_id TEXT NOT NULL, moment TEXT NOT NULL,
                     played INTEGER NOT NULL, skipped INTEGER NOT NULL, PRIMARY KEY (track_id, moment)
                 )""")
+                initialize_history(connection)
                 yield connection
         finally:
             connection.close()
@@ -37,6 +41,8 @@ def create_app(database=None):
     def load(connection):
         row = connection.execute("SELECT data FROM catalog WHERE id = 1").fetchone()
         catalog = json.loads(row[0]) if row else parse_exports([{"tracks": []}])
+        known = {track["id"] for track in catalog["tracks"]}
+        catalog["tracks"].extend(track for track in history_tracks(connection) if track["id"] not in known)
         tags = {key: json.loads(data) for key, data in connection.execute("SELECT id, data FROM tags")}
         return catalog, tags
 
@@ -48,7 +54,8 @@ def create_app(database=None):
     def catalog():
         with connect() as connection:
             catalog, tags = load(connection)
-        return jsonify(catalog=catalog, tags=tags, audit=audit(catalog, tags))
+            summary = history_summary(connection)
+        return jsonify(catalog=catalog, tags=tags, audit=audit(catalog, tags), history=summary)
 
     @app.post("/api/import")
     def import_catalog():
@@ -66,6 +73,24 @@ def create_app(database=None):
             connection.execute("INSERT OR REPLACE INTO catalog VALUES (1, ?)", (json.dumps(catalog),))
             connection.execute("DELETE FROM tags WHERE id LIKE 'unresolved:%'")
         return jsonify(tracks=len(catalog["tracks"]))
+
+    @app.post("/api/history")
+    def import_history():
+        if request.headers.get("X-Moodify") != "1":
+            return jsonify(error="Requête refusée."), 403
+        try:
+            records, skipped = parse_history(
+                (json.load(file) for file in request.files.getlist("files")), history_zone
+            )
+        except (ValueError, UnicodeError) as error:
+            message = str(error) if type(error) is ValueError else "Un fichier JSON est illisible."
+            return jsonify(error=message), 400
+        with connect() as connection:
+            before = connection.total_changes
+            connection.executemany("INSERT OR IGNORE INTO listening_history VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", records)
+            added = connection.total_changes - before
+            summary = history_summary(connection)
+        return jsonify(added=added, duplicates=len(records) - added, skipped=skipped, history=summary)
 
     @app.post("/api/tags")
     def save_tags():
@@ -148,10 +173,12 @@ def create_app(database=None):
             feedback = {key: (played, skipped) for key, played, skipped in connection.execute(
                 "SELECT track_id, played, skipped FROM dj_feedback WHERE moment = ?", (moment,)
             )}
+            historical_score = preferences(connection, moment, int(datetime.now(timezone.utc).timestamp()))
         queue = build_set(
             catalog["tracks"], tags, context or hypothesis, guests, profile, length, excluded,
             playlists={playlist["id"]: playlist["name"] for playlist in catalog["playlists"]},
             feedback=feedback, seed=local_time.date().isoformat() if local_time else "",
+            historical_score=historical_score,
         )
         if local_time:
             return jsonify(queue=queue, moment=moment, inferred=not bool(context), profile=profile)

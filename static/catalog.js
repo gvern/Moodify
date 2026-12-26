@@ -35,7 +35,7 @@ async function refresh() {
   const languages = [...new Set(tags.map(tag => tag.language).filter(Boolean))].sort();
   options("genre", [["__unknown", "Genre à renseigner"], ...genres.map(value => [value, value])], "Tous");
   options("language", [["__unknown", "Langue à renseigner"], ...languages.map(value => [value, value])], "Toutes");
-  options("source", [["liked", "Titres likés"], ...data.catalog.playlists.map(p => [p.id, p.name])], "Toute la collection");
+  options("source", [["liked", "Titres likés"], ["history", "Retrouvés dans l’historique"], ...data.catalog.playlists.map(p => [p.id, p.name])], "Toute la collection");
   render();
 }
 
@@ -91,6 +91,11 @@ function renderAudit(container) {
     `${audit.duplicates} groupes de doublons potentiels · ${audit.without_uri} entrées sans lien Spotify · ${audit.skipped} entrées ignorées`,
   ];
   container.append(...counts.map(line => element("p", line)));
+  const history = data.history;
+  if (history.events) {
+    container.append(element("p", `Historique Spotify · ${history.events} écoutes et passages, ${history.tracks} titres identifiés · du ${history.first} au ${history.last}`));
+    container.append(element("p", `${audit.history_only} titres retrouvés uniquement dans l’historique.`));
+  }
   container.append(element("h2", "Playlists"));
   for (const p of audit.playlists) {
     container.append(element("article", `${p.name} · ${p.unique} titres distincts · ${p.liked} aussi likés · ${p.repeated} répétitions`));
@@ -133,7 +138,7 @@ function render() {
     return normalized([track.title, track.artist, track.album].join(" ")).includes(query)
       && (!genre || (genre === "__unknown" ? !tags.genres?.length : tags.genres?.includes(genre)))
       && (!language || (language === "__unknown" ? !tags.language : tags.language === language))
-      && (!source || (source === "liked" ? track.liked : track.playlists.includes(source)));
+      && (!source || (source === "liked" ? track.liked : source === "history" ? track.history_only : track.playlists.includes(source)));
   });
   if (!tracks.length) {
     results.append(element("p", data.catalog.tracks.length ? "Aucun titre pour ces filtres." : "Importe tes fichiers Spotify pour commencer."));
@@ -187,6 +192,28 @@ get("import").onsubmit = async event => {
     get("status").textContent = `${result.tracks} entrées importées.`;
   } catch (error) {
     get("status").textContent = error.message;
+  }
+};
+
+get("history-import").onsubmit = async event => {
+  event.preventDefault();
+  const status = get("history-status");
+  const button = event.currentTarget.querySelector("button");
+  const body = new FormData();
+  for (const file of get("history-files").files) body.append("files", file);
+  status.textContent = "Import de l’historique…";
+  button.disabled = true;
+  try {
+    const result = await api("/api/history", {
+      method: "POST", headers: {"X-Moodify": "1"}, body,
+    });
+    await refresh();
+    status.textContent = `${result.added} nouveaux événements · ${result.duplicates} déjà connus · ${result.skipped} ignorés.`;
+    if (view === "dj") composeDj();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
   }
 };
 

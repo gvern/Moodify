@@ -29,6 +29,15 @@
         <button>Importer</button>
       </form>
     </details>
+    <details>
+      <summary>Importer l’historique d’écoute</summary>
+      <form id="history-import">
+        <p>Sélectionne les fichiers Spotify Streaming_History_Audio_*.json. Tu peux les importer en plusieurs lots.</p>
+        <input aria-label="Fichiers d’historique Spotify" id="history-files" type="file" accept=".json,application/json" multiple required>
+        <button>Ajouter à l’historique</button>
+      </form>
+      <p id="history-status" role="status"></p>
+    </details>
     <p id="status" role="status"></p>
     <section id="browse" hidden>
       <div class="filters">

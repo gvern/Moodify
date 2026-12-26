@@ -19,7 +19,7 @@ class CatalogTest(unittest.TestCase):
 
     def demo(self):
         return self.upload(*[(path.name, path.read_bytes()) for path in
-                             sorted(Path(__file__).with_name("demo").glob("*.json"))])
+                             [Path(__file__).with_name("demo") / name for name in ("YourLibrary.json", "Playlist1.json")]])
 
     def test_import_audit_and_recommendation(self):
         self.assertEqual(self.client.get("/").status_code, 200)
@@ -89,6 +89,35 @@ class CatalogTest(unittest.TestCase):
         morning = self.client.post("/api/dj", json={**session, "local_time": "2026-12-26T08:00:00"}).json
         self.assertEqual(morning["moment"], "Matin")
         self.assertEqual(morning["profile"], "soft")
+
+    def test_history_import_is_cumulative_and_influences_dj(self):
+        self.demo()
+        source = Path(__file__).with_name("demo") / "Streaming_History_Audio_demo.json"
+        def import_batch():
+            return self.client.post("/api/history", headers={"X-Moodify": "1"}, data={
+                "files": [(BytesIO(source.read_bytes()), source.name)],
+            })
+        initial = import_batch()
+        self.assertEqual(initial.status_code, 200)
+        self.assertEqual(initial.json["added"], 3)
+        repeated = import_batch()
+        self.assertEqual(repeated.json["added"], 0)
+        self.assertEqual(repeated.json["duplicates"], 3)
+        snapshot = self.client.get("/api/catalog").json
+        self.assertEqual(snapshot["history"]["events"], 3)
+        self.assertEqual(snapshot["audit"]["history_only"], 1)
+        self.assertEqual(snapshot["audit"]["liked"], 3)
+        recovered = next(track for track in snapshot["catalog"]["tracks"] if track.get("history_only"))
+        self.assertEqual(recovered["title"], "Dernière lumière")
+        queue = self.client.post("/api/dj", json={"local_time": "2026-12-26T19:00:00"}).json["queue"]
+        match = next(item for item in queue if item["track"]["id"] == recovered["id"])
+        self.assertIn("Déjà écouté à ce moment de la journée", match["reasons"])
+        self.assertEqual(self.client.post("/api/dj/feedback", json={
+            "track_id": recovered["id"], "moment": "Début de soirée", "action": "played",
+        }).status_code, 200)
+        self.demo()
+        self.assertEqual(self.client.get("/api/catalog").json["history"]["events"], 3)
+        self.assertEqual(self.client.post("/api/history").status_code, 403)
 
     def test_invalid_import_keeps_previous_catalog(self):
         self.demo()

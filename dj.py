@@ -21,7 +21,7 @@ def terms(values):
     return {normalize(value) for value in values if normalize(value)}
 
 
-def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, playlists=None, feedback=None, seed=""):
+def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, playlists=None, feedback=None, seed="", historical_score=None):
     playlists = playlists or {}
     feedback = feedback or {}
     context_words = set(normalize(context).split()) - {"de", "du", "la", "le", "des", "un", "une", "et", "en", "a"}
@@ -58,7 +58,13 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, pl
         variation = int.from_bytes(hashlib.blake2s(
             f"{seed}:{track['id']}".encode(), digest_size=2
         ).digest(), "big") / 65535 if seed else 0
-        candidates.append((track, matches, level, reasons, matching_playlists, preference, variation))
+        historical, history_reasons, forgotten, familiar = (
+            historical_score(track) if historical_score else (0, [], False, track["liked"])
+        )
+        candidates.append((
+            track, matches, level, reasons, matching_playlists, preference, variation,
+            historical, history_reasons, forgotten, familiar,
+        ))
 
     queue = []
     recent_artists = []
@@ -69,7 +75,10 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, pl
         best = None
         best_score = float("-inf")
         for candidate in candidates:
-            track, matches, level, reasons, matching_playlists, preference, variation = candidate
+            (
+                track, matches, level, reasons, matching_playlists, preference, variation,
+                historical, history_reasons, forgotten, familiar,
+            ) = candidate
             title_key = normalize(track["title"]), normalize(track["artist"])
             if title_key in recent_titles:
                 continue
@@ -81,8 +90,10 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, pl
                 + 2 * bool(matching_playlists)
                 + 3 * preference
                 + variation
-                + (0.85 if slot % 4 == 2 and not track["liked"] and (reasons or matching_playlists or matches) else 0)
-                + (0.65 if slot % 4 != 2 and track["liked"] else 0)
+                + historical
+                + (0.85 if slot % 4 == 2 and (forgotten or not familiar)
+                   and (reasons or matching_playlists or matches or history_reasons) else 0)
+                + (0.65 if slot % 4 != 2 and familiar else 0)
                 - (5 if artist and artist in recent_artists else 0)
             )
             if score > best_score:
@@ -90,7 +101,9 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, pl
                 best_score = score
         if best is None:
             break
-        track, matches, level, reasons, matching_playlists, _, _ = best
+        track, matches, level, reasons, matching_playlists, _, _, _, history_reasons, forgotten, _ = best
+        if forgotten:
+            history_reasons = [*history_reasons, "Redécouverte · absent de tes écoutes récentes"]
         key = normalize(track["title"]), normalize(track["artist"])
         recent_titles.add(key)
         recent_artists = [*recent_artists[-2:], key[1]]
@@ -98,7 +111,7 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, pl
             exposure[index] += 1
         queue.append({
             "track": track,
-            "reasons": [*reasons, *(f"Playlist · {name}" for name in matching_playlists[:2])],
+            "reasons": [*reasons, *(f"Playlist · {name}" for name in matching_playlists[:2]), *history_reasons],
             "guests": [guests[index]["name"] for index in matches],
             "energy": None if level is None else ["Calme", "Modérée", "Énergique"][round(level)],
         })

@@ -44,3 +44,13 @@ La session et les préférences des invités restent dans la page jusqu’à son
 Le mode DJ s’ouvre sur un set dès qu’une bibliothèque est disponible. L’heure locale du navigateur et le jour donnent une hypothèse de contexte. Les noms des playlists, les étiquettes, les préférences renseignées et les actions **Joué** et **Passer** influencent l’ordre. Le classement varie d’un jour à l’autre à pertinence comparable. Une fois la file épuisée, Moodify propose automatiquement la suite en tenant compte des titres déjà joués ou passés.
 
 Les retours sont enregistrés dans SQLite par titre et moment de la journée. Ils servent de signal de préférence, ce qui ne remplace pas un historique d’écoute réel. Les titres likés sont utilisés comme indice de familiarité et les titres de playlists moins familiers peuvent remonter quand un signal les relie au contexte. Aucun capteur ni reconnaissance de présence n’est intégré. La présence et le contexte réel peuvent être corrigés via **Ajuster l’ambiance et les invités**.
+
+## Apprendre de l’historique Spotify étendu
+
+Demande aussi **Historique d’écoute étendu** dans les [paramètres de confidentialité Spotify](https://www.spotify.com/fr/account/privacy/). Dans Moodify, ajoute les fichiers audio JSON de l’archive via **Importer l’historique d’écoute**. Les lots sont cumulatifs et les réimports dédupliqués. L’import conserve localement les informations nécessaires au classement et ignore notamment l’adresse IP, l’identifiant du compte, les podcasts et les vidéos sans identifiant de morceau Spotify.
+
+Spotify fournit les heures de fin en UTC. Moodify estime l’heure de début à partir de la durée écoutée et la convertit dans le fuseau `MOODIFY_HISTORY_TZ`, par défaut `Europe/Paris`. Les voyages passés peuvent donc être rangés dans un mauvais créneau. Le fuseau s’applique aux nouvelles importations.
+
+Le classement estime des affinités au niveau du morceau et de l’artiste, globalement et par moment de la journée. Les écoutes récentes pèsent davantage. Un passage explicite et rapide est un signal négatif, tandis qu’une écoute courte sans signal clair reste neutre. Un morceau ancien bien écouté peut revenir comme redécouverte. Les titres écoutés suffisamment longtemps mais absents des likes et playlists peuvent aussi réapparaître. Les retours **Joué** et **Passer** continuent d’ajuster le classement local. Spotify ne transmet pas les nouvelles écoutes automatiquement à cette version de Moodify. Un nouveau lot d’export peut compléter l’historique.
+
+Pour tester sur des données fictives, importe `demo/Streaming_History_Audio_demo.json` avec le formulaire Historique. Les fichiers de démonstration peuvent être utilisés séparément de la bibliothèque réelle dans une base de test.

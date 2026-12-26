@@ -133,7 +133,8 @@ def audit(catalog, tags):
             overlaps.update(track["playlists"])
     duplicates = [group for group in candidates.values() if len(group) > 1]
     return {
-        "tracks": len(tracks), "liked": sum(t["liked"] for t in tracks),
+        "tracks": len(tracks), "history_only": sum(bool(t.get("history_only")) for t in tracks),
+        "liked": sum(t["liked"] for t in tracks),
         "saved": len(catalog["saved_albums"]), "skipped": catalog["skipped"],
         "without_uri": sum(not t["url"] for t in tracks),
         "genre": sum(bool(tags.get(t["id"], {}).get("genres")) for t in tracks),
