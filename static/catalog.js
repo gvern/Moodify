@@ -1,7 +1,7 @@
 const get = id => document.getElementById(id);
 const selected = new Set();
 let data;
-let view = "tracks";
+let view = "dj";
 let limit = 60;
 
 function element(tag, value = "") {
@@ -161,6 +161,7 @@ document.querySelectorAll("nav button").forEach(button => {
     limit = 60;
     document.querySelectorAll("nav button").forEach(item => item.setAttribute("aria-pressed", item === button));
     render();
+    if (view === "dj" && !djQueue.length && !djHistory.size) composeDj();
   };
 });
 for (const id of ["search", "genre", "language", "source"]) get(id).oninput = () => {
@@ -182,6 +183,7 @@ get("import").onsubmit = async event => {
     get("suggestions").replaceChildren();
     resetDj();
     await refresh();
+    if (view === "dj") composeDj();
     get("status").textContent = `${result.tracks} entrées importées.`;
   } catch (error) {
     get("status").textContent = error.message;
@@ -225,11 +227,11 @@ get("recommend").onsubmit = async event => {
   }
 };
 
-refresh().catch(error => { get("status").textContent = error.message; });
 
 const djHistory = new Map();
 let djQueue = [];
 let djRevision = 0;
+let djMoment = "";
 
 get("dj-add").onclick = () => {
   const parent = get("dj-guests");
@@ -284,12 +286,25 @@ function renderDj() {
       }));
     }
     for (const label of index === 0 ? ["Joué", "Passer"] : ["Passer"]) {
-      actions.append(djAction(label, () => {
+      actions.append(djAction(label, async () => {
         djHistory.set(track.id, label);
         djQueue.splice(index, 1);
         renderDj();
-        get("dj-status").textContent = djQueue.length ?
-          `${djQueue.length} titre(s) à suivre.` : "Fin de la file. Tu peux composer la suite.";
+        get("dj-status").textContent = `${djMoment} · ${djQueue.length} titre(s) à suivre.`;
+        const revision = djRevision;
+        try {
+          await api("/api/dj/feedback", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({
+              track_id: track.id, moment: djMoment,
+              action: label === "Joué" ? "played" : "skipped",
+            }),
+          });
+        } catch {
+          if (revision === djRevision) get("dj-status").textContent += " Retour non enregistré.";
+        }
+        if (revision === djRevision && !djQueue.length) composeDj();
       }));
     }
     card.append(actions);
@@ -308,9 +323,23 @@ function resetDj() {
   renderDj();
 }
 
-get("dj-reset").onclick = resetDj;
-get("dj-form").onsubmit = async event => {
+get("dj-reset").onclick = () => { resetDj(); composeDj(); };
+get("dj-form").onsubmit = event => {
   event.preventDefault();
+  composeDj();
+};
+
+function localTime() {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 19);
+}
+
+async function composeDj() {
+  if (!data?.catalog.tracks.length) {
+    get("dj-status").textContent = "Importe ta bibliothèque pour obtenir ton premier set.";
+    return;
+  }
   const revision = ++djRevision;
   const guests = [...get("dj-guests").children].map(row => {
     const fields = Object.fromEntries([...row.querySelectorAll("input")].map(input => [input.dataset.field, input.value.trim()]));
@@ -324,25 +353,29 @@ get("dj-form").onsubmit = async event => {
   button.disabled = true;
   get("dj-status").textContent = "Composition en cours…";
   try {
-    const queue = await api("/api/dj", {
+    const result = await api("/api/dj", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({
         context: get("dj-context").value.trim(),
-        profile: get("dj-profile").value,
+        profile: get("dj-profile").value || undefined,
+        local_time: localTime(),
         length: Number(get("dj-length").value),
         guests,
         excluded: [...djHistory.keys()],
       }),
     });
     if (revision !== djRevision) return;
-    djQueue = queue.filter(item => !djHistory.has(item.track.id));
+    djMoment = result.moment;
+    djQueue = result.queue.filter(item => !djHistory.has(item.track.id));
     get("dj-status").textContent = djQueue.length ?
-      `${djQueue.length} titre(s) à suivre.` : "Aucun morceau disponible pour cette session.";
+      `${djMoment}${result.inferred ? " · ambiance estimée d’après l’heure" : " · ambiance ajustée"} · ${djQueue.length} titre(s).` : "Aucun autre morceau disponible pour cette session.";
     renderDj();
   } catch (error) {
     if (revision === djRevision) get("dj-status").textContent = error.message;
   } finally {
     if (revision === djRevision) button.disabled = false;
   }
-};
+}
+
+refresh().then(composeDj).catch(error => { get("status").textContent = error.message; });

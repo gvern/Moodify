@@ -4,11 +4,12 @@ import json
 import os
 import sqlite3
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request
 
-from dj import PROFILES, build_set
+from dj import PROFILES, build_set, infer_context
 from library import audit, parse_exports, rank
 
 
@@ -25,6 +26,10 @@ def create_app(database=None):
             with connection:
                 connection.execute("CREATE TABLE IF NOT EXISTS catalog (id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
                 connection.execute("CREATE TABLE IF NOT EXISTS tags (id TEXT PRIMARY KEY, data TEXT NOT NULL)")
+                connection.execute("""CREATE TABLE IF NOT EXISTS dj_feedback (
+                    track_id TEXT NOT NULL, moment TEXT NOT NULL,
+                    played INTEGER NOT NULL, skipped INTEGER NOT NULL, PRIMARY KEY (track_id, moment)
+                )""")
                 yield connection
         finally:
             connection.close()
@@ -103,8 +108,16 @@ def create_app(database=None):
         data = request.get_json()
         if not isinstance(data, dict):
             return jsonify(error="Session invalide."), 400
+        try:
+            local_time = datetime.fromisoformat(data["local_time"]) if "local_time" in data else None
+        except (ValueError, TypeError):
+            return jsonify(error="Heure locale invalide."), 400
+        moment, hypothesis, automatic_profile = (
+            infer_context(local_time.hour, local_time.weekday() >= 5)
+            if local_time else ("", "", "steady")
+        )
         context = data.get("context", "")
-        profile = data.get("profile", "steady")
+        profile = data.get("profile", automatic_profile)
         length = data.get("length", 12)
         guests = data.get("guests", [])
         excluded = data.get("excluded", [])
@@ -132,7 +145,43 @@ def create_app(database=None):
                 return jsonify(error="Préférences d’invité invalides."), 400
         with connect() as connection:
             catalog, tags = load(connection)
-        return jsonify(build_set(catalog["tracks"], tags, context, guests, profile, length, excluded))
+            feedback = {key: (played, skipped) for key, played, skipped in connection.execute(
+                "SELECT track_id, played, skipped FROM dj_feedback WHERE moment = ?", (moment,)
+            )}
+        queue = build_set(
+            catalog["tracks"], tags, context or hypothesis, guests, profile, length, excluded,
+            playlists={playlist["id"]: playlist["name"] for playlist in catalog["playlists"]},
+            feedback=feedback, seed=local_time.date().isoformat() if local_time else "",
+        )
+        if local_time:
+            return jsonify(queue=queue, moment=moment, inferred=not bool(context), profile=profile)
+        return jsonify(queue)
+
+    @app.post("/api/dj/feedback")
+    def dj_feedback():
+        data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify(error="Retour invalide."), 400
+        key = data.get("track_id")
+        moment = data.get("moment")
+        action = data.get("action")
+        valid_moments = {infer_context(hour, weekend)[0] for hour in range(24) for weekend in (False, True)}
+        if (
+            not isinstance(key, str) or not isinstance(moment, str) or moment not in valid_moments
+            or action not in ("played", "skipped")
+        ):
+            return jsonify(error="Retour invalide."), 400
+        with connect() as connection:
+            catalog, _ = load(connection)
+            if not any(track["id"] == key for track in catalog["tracks"]):
+                return jsonify(error="Titre inconnu."), 404
+            connection.execute("""
+                INSERT INTO dj_feedback VALUES (?, ?, ?, ?)
+                ON CONFLICT(track_id, moment) DO UPDATE SET
+                    played = dj_feedback.played + excluded.played,
+                    skipped = dj_feedback.skipped + excluded.skipped
+            """, (key, moment, int(action == "played"), int(action == "skipped")))
+        return jsonify(saved=True)
 
     @app.errorhandler(413)
     def too_large(_):

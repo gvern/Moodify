@@ -68,6 +68,28 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual([item["track"]["id"] for item in self.client.post("/api/dj", json=session).json], jazz[1:])
         self.assertEqual(self.client.post("/api/dj", json={**session, "profile": []}).status_code, 400)
 
+    def test_proactive_set_uses_local_time_playlist_and_feedback(self):
+        self.demo()
+        session = {"local_time": "2026-12-26T19:00:00", "length": 3}
+        first = self.client.post("/api/dj", json=session).json
+        self.assertEqual(first["moment"], "Début de soirée")
+        self.assertTrue(first["inferred"])
+        self.assertEqual(first["profile"], "rise")
+        self.assertIn("Playlist · Dîner", first["queue"][0]["reasons"])
+        disliked = first["queue"][0]["track"]["id"]
+        preferred = first["queue"][1]["track"]["id"]
+        for _ in range(5):
+            for key, action in [(disliked, "skipped"), (preferred, "played")]:
+                response = self.client.post("/api/dj/feedback", json={
+                    "track_id": key, "moment": first["moment"], "action": action,
+                })
+                self.assertEqual(response.status_code, 200)
+        updated = self.client.post("/api/dj", json=session).json
+        self.assertEqual(updated["queue"][0]["track"]["id"], preferred)
+        morning = self.client.post("/api/dj", json={**session, "local_time": "2026-12-26T08:00:00"}).json
+        self.assertEqual(morning["moment"], "Matin")
+        self.assertEqual(morning["profile"], "soft")
+
     def test_invalid_import_keeps_previous_catalog(self):
         self.demo()
         self.assertEqual(self.upload(("bad.json", b"[")).status_code, 400)

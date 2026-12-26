@@ -38,3 +38,9 @@ Choisis le contexte, la courbe d’énergie, le nombre de titres et les personne
 Moodify compose une file locale en répartissant les affinités entre les invités et en espaçant les répétitions d’artiste. Les étiquettes d’ambiance comme **Calme**, **Groove** et **Énergique** alimentent la courbe d’énergie. Un titre sans étiquette d’énergie peut quand même être proposé. Les boutons **Remonter**, **Joué** et **Passer** permettent de gérer la file. Recompose la suite si l’ambiance ou les invités changent. Les morceaux joués ou passés sont exclus jusqu’à **Nouvelle session**.
 
 La session et les préférences des invités restent dans la page jusqu’à son rechargement. Les liens ouvrent les titres individuellement dans Spotify. La file locale ne pilote pas la lecture Spotify.
+
+### Propositions automatiques
+
+Le mode DJ s’ouvre sur un set dès qu’une bibliothèque est disponible. L’heure locale du navigateur et le jour donnent une hypothèse de contexte. Les noms des playlists, les étiquettes, les préférences renseignées et les actions **Joué** et **Passer** influencent l’ordre. Le classement varie d’un jour à l’autre à pertinence comparable. Une fois la file épuisée, Moodify propose automatiquement la suite en tenant compte des titres déjà joués ou passés.
+
+Les retours sont enregistrés dans SQLite par titre et moment de la journée. Ils servent de signal de préférence, ce qui ne remplace pas un historique d’écoute réel. Les titres likés sont utilisés comme indice de familiarité et les titres de playlists moins familiers peuvent remonter quand un signal les relie au contexte. Aucun capteur ni reconnaissance de présence n’est intégré. La présence et le contexte réel peuvent être corrigés via **Ajuster l’ambiance et les invités**.

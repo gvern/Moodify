@@ -16,9 +16,9 @@
     </form>
     <div id="suggestions" aria-live="polite"></div>
     <nav aria-label="Vues de la bibliothèque">
-      <button data-view="tracks" aria-pressed="true">Titres</button>
+      <button data-view="dj" aria-pressed="true">Mode DJ</button>
+      <button data-view="tracks" aria-pressed="false">Titres</button>
       <button data-view="albums" aria-pressed="false">Albums</button>
-      <button data-view="dj" aria-pressed="false">Mode DJ</button>
       <button data-view="audit" aria-pressed="false">Audit</button>
     </nav>
     <details>
@@ -30,7 +30,7 @@
       </form>
     </details>
     <p id="status" role="status"></p>
-    <section id="browse">
+    <section id="browse" hidden>
       <div class="filters">
         <label>Titre, artiste, album<input id="search" type="search"></label>
         <label>Genre<select id="genre"></select></label>
@@ -51,13 +51,18 @@
         </form>
       </details>
     </section>
-    <section id="dj" hidden aria-labelledby="dj-title">
-      <h2 id="dj-title">Préparer un set</h2>
+    <section id="dj" aria-labelledby="dj-title">
+      <h2 id="dj-title">À écouter maintenant</h2>
+      <p id="dj-status" role="status"></p>
+      <ol id="dj-queue" aria-label="Ordre de passage"></ol>
+      <details>
+      <summary>Ajuster l’ambiance et les invités</summary>
       <form id="dj-form">
         <label for="dj-context">Quel est le moment ?</label>
         <input id="dj-context" maxlength="300" placeholder="Apéro, jazz calme pour commencer">
         <div class="filters">
           <label>Énergie<select id="dj-profile">
+            <option value="">Automatique</option>
             <option value="steady">Stable</option>
             <option value="soft">Calme</option>
             <option value="rise">Montée progressive</option>
@@ -70,11 +75,10 @@
         <div id="dj-guests"></div>
         <div class="row">
           <button type="button" id="dj-add">Ajouter une personne</button>
-          <button id="dj-build">Composer le set</button>
+          <button id="dj-build">Ajuster le set</button>
         </div>
       </form>
-      <p id="dj-status" role="status"></p>
-      <ol id="dj-queue" aria-label="Ordre de passage"></ol>
+      </details>
       <button id="dj-reset" type="button" hidden>Nouvelle session</button>
     </section>
     <section id="results" aria-label="Résultats"></section>

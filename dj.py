@@ -1,5 +1,7 @@
 """Build a listening queue from the library and declared guest preferences."""
 
+import hashlib
+
 from library import normalize, rank
 
 ENERGY = {
@@ -19,7 +21,10 @@ def terms(values):
     return {normalize(value) for value in values if normalize(value)}
 
 
-def build_set(tracks, tags, context, guests, profile, length, excluded=()):
+def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, playlists=None, feedback=None, seed=""):
+    playlists = playlists or {}
+    feedback = feedback or {}
+    context_words = set(normalize(context).split()) - {"de", "du", "la", "le", "des", "un", "une", "et", "en", "a"}
     wanted = [terms(guest["likes"]) for guest in guests]
     avoided = set().union(*(terms(guest["avoid"]) for guest in guests))
     exposure = [0] * len(guests)
@@ -42,7 +47,18 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=()):
         levels = [ENERGY[mood] for mood in moods if mood in ENERGY]
         level = sum(levels) / len(levels) if levels else None
         reasons = context_by_id.get(track["id"], [])
-        candidates.append((track, matches, level, reasons))
+        matching_playlists = [
+            playlists[key] for key in track["playlists"]
+            if key in playlists and context_words & set(normalize(playlists[key]).split())
+        ]
+        rating = feedback.get(track["id"], (0, 0))
+        played, skipped = rating
+        # Shrink early feedback toward neutral so one skip does not bury a track.
+        preference = (played - skipped) / (played + skipped + 3)
+        variation = int.from_bytes(hashlib.blake2s(
+            f"{seed}:{track['id']}".encode(), digest_size=2
+        ).digest(), "big") / 65535 if seed else 0
+        candidates.append((track, matches, level, reasons, matching_playlists, preference, variation))
 
     queue = []
     recent_artists = []
@@ -53,7 +69,7 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=()):
         best = None
         best_score = float("-inf")
         for candidate in candidates:
-            track, matches, level, reasons = candidate
+            track, matches, level, reasons, matching_playlists, preference, variation = candidate
             title_key = normalize(track["title"]), normalize(track["artist"])
             if title_key in recent_titles:
                 continue
@@ -62,7 +78,11 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=()):
                 3 * min(3, len(reasons))
                 + sum(4 / (1 + exposure[index]) for index in matches)
                 + (0 if level is None else 3 - 2 * abs(target - level))
-                + 0.25 * track["liked"]
+                + 2 * bool(matching_playlists)
+                + 3 * preference
+                + variation
+                + (0.85 if slot % 4 == 2 and not track["liked"] and (reasons or matching_playlists or matches) else 0)
+                + (0.65 if slot % 4 != 2 and track["liked"] else 0)
                 - (5 if artist and artist in recent_artists else 0)
             )
             if score > best_score:
@@ -70,7 +90,7 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=()):
                 best_score = score
         if best is None:
             break
-        track, matches, level, reasons = best
+        track, matches, level, reasons, matching_playlists, _, _ = best
         key = normalize(track["title"]), normalize(track["artist"])
         recent_titles.add(key)
         recent_artists = [*recent_artists[-2:], key[1]]
@@ -78,8 +98,23 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=()):
             exposure[index] += 1
         queue.append({
             "track": track,
-            "reasons": reasons,
+            "reasons": [*reasons, *(f"Playlist · {name}" for name in matching_playlists[:2])],
             "guests": [guests[index]["name"] for index in matches],
             "energy": None if level is None else ["Calme", "Modérée", "Énergique"][round(level)],
         })
     return queue
+
+
+def infer_context(hour, weekend):
+    """Treat the clock as a starting hypothesis, with no assumptions about guests."""
+    if 5 <= hour < 11:
+        return ("Matin", "matin doux café", "soft")
+    if 11 <= hour < 14:
+        return ("Milieu de journée", "déjeuner léger", "steady")
+    if 14 <= hour < 18:
+        if weekend:
+            return ("Après-midi de week-end", "week-end détente", "steady")
+        return ("Après-midi", "concentration calme", "soft")
+    if 18 <= hour < 22:
+        return ("Début de soirée", "apéro dîner soirée", "rise")
+    return ("Fin de soirée", "fin de soirée calme", "soft")
