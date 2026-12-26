@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moodify</title>
+  <link rel="stylesheet" href="/assets/catalog.css">
+  <script defer src="/assets/catalog.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>Moodify</h1><p>Ta collection, à portée d’écoute.</p></header>
+    <form id="recommend">
+      <label for="moment">Qu’as-tu envie d’écouter ?</label>
+      <div class="row"><input id="moment" placeholder="Jazz instrumental calme pour dîner" maxlength="300" required><button>Proposer</button></div>
+    </form>
+    <div id="suggestions" aria-live="polite"></div>
+    <nav aria-label="Vues de la bibliothèque">
+      <button data-view="tracks" aria-pressed="true">Titres</button>
+      <button data-view="albums" aria-pressed="false">Albums</button>
+      <button data-view="audit" aria-pressed="false">Audit</button>
+    </nav>
+    <details>
+      <summary>Importer une bibliothèque</summary>
+      <form id="import">
+        <p>Sélectionne ensemble YourLibrary.json et les fichiers Playlist*.json. L’import remplace l’inventaire courant et conserve les étiquettes des titres identifiés.</p>
+        <input aria-label="Fichiers Spotify" id="files" type="file" accept=".json,application/json" multiple required>
+        <button>Importer</button>
+      </form>
+    </details>
+    <p id="status" role="status"></p>
+    <section id="browse">
+      <div class="filters">
+        <label>Titre, artiste, album<input id="search" type="search"></label>
+        <label>Genre<select id="genre"></select></label>
+        <label>Langue<select id="language"></select></label>
+        <label>Collection<select id="source"></select></label>
+      </div>
+      <details id="tagger">
+        <summary>Étiqueter les titres sélectionnés <span id="selected"></span></summary>
+        <form id="tags">
+          <p>Les champs vides gardent leur valeur. Saisis « − » (ou « - ») pour effacer une étiquette.</p>
+          <div class="filters">
+            <label>Genre(s), séparés par des virgules<input id="tag-genres" placeholder="Jazz, bebop"></label>
+            <label>Langue chantée<input id="tag-language" placeholder="Français ou Instrumental"></label>
+            <label>Ambiances, séparées par des virgules<input id="tag-moods" placeholder="Calme, énergique"></label>
+          </div>
+          <button>Appliquer</button>
+          <button type="button" id="clear">Vider la sélection</button>
+        </form>
+      </details>
+    </section>
+    <section id="results" aria-label="Résultats"></section>
+    <button id="more" hidden>Afficher plus</button>
+  </main>
+</body>
+</html>

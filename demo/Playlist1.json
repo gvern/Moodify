@@ -1,0 +1,8 @@
+{
+  "playlists": [
+    {"name":"Dîner","items":[
+      {"track":{"trackName":"Après la pluie","artistName":"Trio des Aulnes","albumName":"Lueurs","trackUri":"spotify:track:DEMO000000000000000001"}},
+      {"track":{"trackName":"Après la pluie","artistName":"Trio des Aulnes","albumName":"Lueurs","trackUri":"spotify:track:DEMO000000000000000001"}}
+    ]}
+  ]
+}

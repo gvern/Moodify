@@ -1,0 +1,45 @@
+:root {
+  color-scheme: dark;
+  font: 16px system-ui, sans-serif;
+  background: #141615;
+  color: #f3f5ef;
+  --panel: #202521;
+  --muted: #bec9c1;
+  --accent: #c4f28c;
+  --border: #465047;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(100% - 2rem, 66rem); margin: 2.5rem auto 4rem; }
+h1 { margin: 0; font-size: clamp(2.5rem, 8vw, 4.5rem); letter-spacing: -.07em; }
+header p, small, #status { color: var(--muted); }
+header p { margin-top: .25rem; }
+#recommend, details, article { background: var(--panel); border: 1px solid var(--border); border-radius: .8rem; padding: 1rem; }
+#recommend > label { display: block; font-size: 1.25rem; font-weight: 650; margin-bottom: .65rem; }
+nav, .row { display: flex; gap: .55rem; margin-block: .8rem; }
+.row input { flex: 1; min-width: 0; }
+button, input, select {
+  font: inherit;
+  color: inherit;
+  background: #171a18;
+  border: 1px solid var(--border);
+  border-radius: .5rem;
+  padding: .6rem .75rem;
+  min-height: 44px;
+}
+button { cursor: pointer; }
+button[aria-pressed=true], #recommend button { background: var(--accent); color: #192612; border-color: var(--accent); font-weight: 650; }
+a { color: var(--accent); }
+.filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .75rem; margin-block: .75rem; }
+.filters label { display: grid; gap: .35rem; min-width: 0; }
+summary { cursor: pointer; font-weight: 650; }
+article { margin-block: .5rem; }
+article small { display: block; margin-top: .2rem; }
+.track { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: .65rem; }
+.track input { min-height: auto; width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
+.track a { overflow-wrap: anywhere; }
+#results details { margin-block: .55rem; }
+#results, #suggestions { overflow-wrap: anywhere; }
+#more { margin-block: 1rem; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 480px) { main { margin-top: 1.25rem; } .track { grid-template-columns: auto 1fr; } .track a { grid-column: 2; } }

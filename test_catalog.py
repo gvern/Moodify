@@ -1,0 +1,55 @@
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from catalog_app import create_app
+
+
+class CatalogTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.client = create_app(Path(directory.name) / "test.sqlite3").test_client()
+
+    def upload(self, *files):
+        return self.client.post("/api/import", headers={"X-Moodify": "1"}, data={
+            "files": [(BytesIO(content), name) for name, content in files]
+        })
+
+    def demo(self):
+        return self.upload(*[(path.name, path.read_bytes()) for path in
+                             sorted(Path(__file__).with_name("demo").glob("*.json"))])
+
+    def test_import_audit_and_recommendation(self):
+        self.assertEqual(self.client.get("/").status_code, 200)
+        self.assertEqual(self.client.get("/assets/catalog.js").status_code, 200)
+        self.assertEqual(self.demo().json["tracks"], 3)
+        data = self.client.get("/api/catalog").json
+        self.assertEqual(data["audit"]["liked"], 3)
+        self.assertEqual(data["audit"]["saved"], 1)
+        self.assertEqual(data["audit"]["playlists"][0]["repeated"], 1)
+        self.assertEqual(data["audit"]["playlists"][0]["liked"], 1)
+        self.assertEqual(len(data["audit"]["albums"][0]), 2)
+        selected = [track["id"] for track in data["catalog"]["tracks"] if track["album"] == "Lueurs"]
+        response = self.client.post("/api/tags", json={
+            "ids": selected, "genres": ["Jazz"], "language": "Instrumental", "moods": ["Calme"],
+        })
+        self.assertEqual(response.json["saved"], 2)
+        response = self.client.get("/api/recommend", query_string={"q": "jazz instrumental calme pour dîner"})
+        self.assertEqual({match["track"]["id"] for match in response.json}, set(selected))
+        self.assertEqual(self.client.get("/api/recommend?q=francais").json, [])
+        self.demo()
+        self.assertEqual(self.client.get("/api/catalog").json["audit"]["genre"], 2)
+
+    def test_invalid_import_keeps_previous_catalog(self):
+        self.demo()
+        self.assertEqual(self.upload(("bad.json", b"[")).status_code, 400)
+        self.assertEqual(self.upload(("unrelated.json", b"{}")).status_code, 400)
+        self.assertEqual(self.client.post("/api/import").status_code, 403)
+        self.assertEqual(self.client.get("/api/catalog").json["audit"]["tracks"], 3)
+        self.assertEqual(self.client.post("/api/tags", json={"ids": ["missing"]}).status_code, 409)
+
+
+if __name__ == "__main__":
+    unittest.main()
