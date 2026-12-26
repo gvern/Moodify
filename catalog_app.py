@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 from flask import Flask, jsonify, render_template, request
 
 from dj import PROFILES, build_set, infer_context
-from library import audit, parse_exports, rank
+from library import audit, normalize, parse_exports, rank
+from timeline import intervals, validate_timeline
 from history import history_summary, history_tracks, initialize_history, parse_history, preferences
 
 
@@ -33,6 +34,11 @@ def create_app(database=None):
                     track_id TEXT NOT NULL, moment TEXT NOT NULL,
                     played INTEGER NOT NULL, skipped INTEGER NOT NULL, PRIMARY KEY (track_id, moment)
                 )""")
+                connection.execute("CREATE TABLE IF NOT EXISTS timeline (id INTEGER PRIMARY KEY, data TEXT NOT NULL)")
+                connection.execute("""CREATE TABLE IF NOT EXISTS group_feedback (
+                    track_id TEXT NOT NULL, guests TEXT NOT NULL,
+                    played INTEGER NOT NULL, skipped INTEGER NOT NULL, PRIMARY KEY (track_id, guests)
+                )""")
                 initialize_history(connection)
                 yield connection
         finally:
@@ -45,6 +51,25 @@ def create_app(database=None):
         catalog["tracks"].extend(track for track in history_tracks(connection) if track["id"] not in known)
         tags = {key: json.loads(data) for key, data in connection.execute("SELECT id, data FROM tags")}
         return catalog, tags
+
+    def load_timeline(connection):
+        row = connection.execute("SELECT data FROM timeline WHERE id = 1").fetchone()
+        return json.loads(row[0]) if row else []
+
+    @app.get("/api/timeline")
+    def get_timeline():
+        with connect() as connection:
+            return jsonify(load_timeline(connection))
+
+    @app.put("/api/timeline")
+    def put_timeline():
+        try:
+            entries = validate_timeline(request.get_json())
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        with connect() as connection:
+            connection.execute("INSERT OR REPLACE INTO timeline VALUES (1, ?)", (json.dumps(entries),))
+        return jsonify(entries)
 
     @app.get("/")
     def index():
@@ -146,8 +171,10 @@ def create_app(database=None):
         length = data.get("length", 12)
         guests = data.get("guests", [])
         excluded = data.get("excluded", [])
+        phase = data.get("phase", "")
         if (
             not isinstance(context, str) or len(context) > 300
+            or not isinstance(phase, str) or len(phase) > 60
             or not isinstance(profile, str) or profile not in PROFILES
             or type(length) is not int or not 1 <= length <= 40
             or not isinstance(guests, list) or len(guests) > 20
@@ -173,7 +200,29 @@ def create_app(database=None):
             feedback = {key: (played, skipped) for key, played, skipped in connection.execute(
                 "SELECT track_id, played, skipped FROM dj_feedback WHERE moment = ?", (moment,)
             )}
-            historical_score = preferences(connection, moment, int(datetime.now(timezone.utc).timestamp()))
+            timeline = load_timeline(connection)
+            date_key = (local_time or datetime.now(history_zone)).date().isoformat()
+            guest_names = sorted({normalize(guest["name"]) for guest in guests} - {""})
+            phases = [
+                entry for entry in timeline if entry["kind"] == "phase" and (
+                    normalize(entry["label"]) == normalize(phase) if phase else
+                    entry["start"] <= date_key and (not entry["end"] or date_key <= entry["end"])
+                )
+            ]
+            people = [entry for entry in timeline if entry["kind"] == "person" and normalize(entry["label"]) in guest_names]
+            if guest_names:
+                group_feedback = {key: (played, skipped) for key, played, skipped in connection.execute(
+                    "SELECT track_id, played, skipped FROM group_feedback WHERE guests = ?",
+                    (json.dumps(guest_names),),
+                )}
+                feedback = {
+                    key: tuple(a + 2 * b for a, b in zip(feedback.get(key, (0, 0)), group_feedback.get(key, (0, 0))))
+                    for key in feedback.keys() | group_feedback.keys()
+                }
+            historical_score = preferences(
+                connection, moment, int(datetime.now(timezone.utc).timestamp()),
+                intervals(phases, history_zone), intervals(people, history_zone),
+            )
         queue = build_set(
             catalog["tracks"], tags, context or hypothesis, guests, profile, length, excluded,
             playlists={playlist["id"]: playlist["name"] for playlist in catalog["playlists"]},
@@ -181,7 +230,8 @@ def create_app(database=None):
             historical_score=historical_score,
         )
         if local_time:
-            return jsonify(queue=queue, moment=moment, inferred=not bool(context), profile=profile)
+            return jsonify(queue=queue, moment=moment, inferred=not bool(context), profile=profile,
+                           phases=list(dict.fromkeys(entry["label"] for entry in phases)))
         return jsonify(queue)
 
     @app.post("/api/dj/feedback")
@@ -192,10 +242,13 @@ def create_app(database=None):
         key = data.get("track_id")
         moment = data.get("moment")
         action = data.get("action")
+        guests = data.get("guests", [])
         valid_moments = {infer_context(hour, weekend)[0] for hour in range(24) for weekend in (False, True)}
         if (
             not isinstance(key, str) or not isinstance(moment, str) or moment not in valid_moments
             or action not in ("played", "skipped")
+            or not isinstance(guests, list) or len(guests) > 20
+            or any(not isinstance(name, str) or len(name) > 60 for name in guests)
         ):
             return jsonify(error="Retour invalide."), 400
         with connect() as connection:
@@ -208,6 +261,14 @@ def create_app(database=None):
                     played = dj_feedback.played + excluded.played,
                     skipped = dj_feedback.skipped + excluded.skipped
             """, (key, moment, int(action == "played"), int(action == "skipped")))
+            group = sorted({normalize(name) for name in guests} - {""})
+            if group:
+                connection.execute("""
+                    INSERT INTO group_feedback VALUES (?, ?, ?, ?)
+                    ON CONFLICT(track_id, guests) DO UPDATE SET
+                        played = group_feedback.played + excluded.played,
+                        skipped = group_feedback.skipped + excluded.skipped
+                """, (key, json.dumps(group), int(action == "played"), int(action == "skipped")))
         return jsonify(saved=True)
 
     @app.errorhandler(413)

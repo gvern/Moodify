@@ -49,3 +49,5 @@ article small { display: block; margin-top: .2rem; }
 #dj-queue { padding-left: 1.65rem; }
 .dj-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: .45rem; }
 [hidden] { display: none !important; }
+#timeline fieldset { border: 1px solid var(--border); border-radius: .65rem; }
+#timeline fieldset button { align-self: end; }

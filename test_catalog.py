@@ -112,6 +112,20 @@ class CatalogTest(unittest.TestCase):
         queue = self.client.post("/api/dj", json={"local_time": "2026-12-26T19:00:00"}).json["queue"]
         match = next(item for item in queue if item["track"]["id"] == recovered["id"])
         self.assertIn("Déjà écouté à ce moment de la journée", match["reasons"])
+        timeline = [
+            {"kind": "phase", "label": "Vacances d’hiver", "start": "2026-01-03", "end": "2026-01-04"},
+            {"kind": "person", "label": "Camille", "start": "2026-01-03", "end": "2026-01-04"},
+        ]
+        self.assertEqual(self.client.put("/api/timeline", json=timeline).status_code, 200)
+        self.assertEqual(self.client.get("/api/timeline").json, timeline)
+        session = {"local_time": "2026-12-26T19:00:00", "phase": "Vacances d’hiver"}
+        nostalgia = self.client.post("/api/dj", json=session).json
+        self.assertEqual(nostalgia["phases"], ["Vacances d’hiver"])
+        self.assertIn("Écouté pendant · Vacances d’hiver", nostalgia["queue"][0]["reasons"])
+        self.assertNotIn("Période associée à · Camille", nostalgia["queue"][0]["reasons"])
+        session["guests"] = [{"name": "camille", "likes": [], "avoid": []}]
+        with_guest = self.client.post("/api/dj", json=session).json
+        self.assertIn("Période associée à · Camille", with_guest["queue"][0]["reasons"])
         self.assertEqual(self.client.post("/api/dj/feedback", json={
             "track_id": recovered["id"], "moment": "Début de soirée", "action": "played",
         }).status_code, 200)

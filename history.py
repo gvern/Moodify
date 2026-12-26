@@ -107,11 +107,13 @@ class Affinity:
         return confidence * (self.positive - 1.4 * self.negative) / (self.positive + self.negative + 2)
 
 
-def preferences(connection, moment, now):
+def preferences(connection, moment, now, periods=(), people=()):
+    periods, people = tuple(periods), tuple(people)
     by_track = {}
     by_artist = {}
     local_track = {}
     local_artist = {}
+    associated = {}
     # Aggregate after decay and use the same local moment buckets as the DJ.
     for uri, artist, bucket, ended, positive, negative in connection.execute("""
         SELECT uri, artist, moment, ended, positive, negative FROM listening_history
@@ -122,6 +124,13 @@ def preferences(connection, moment, now):
         decay = 0.2 + 0.8 * exp(-(now - ended) / (180 * 86400))
         artist = normalize(artist)
         values = (decay * positive, decay * negative, positive, ended if positive else 0)
+        if positive:
+            for index, group in enumerate((periods, people)):
+                for label, start, end in group:
+                    if start <= ended < end:
+                        counts = associated.setdefault(uri, {})
+                        key = (index, label)
+                        counts[key] = counts.get(key, 0) + 1
         by_track.setdefault(uri, Affinity()).observe(*values)
         if artist:
             by_artist.setdefault(artist, Affinity()).observe(*values)
@@ -147,6 +156,9 @@ def preferences(connection, moment, now):
             reasons.append("Déjà écouté à ce moment de la journée")
         elif artist_context.total_positive >= 3 and artist_context.signal() > 0.2:
             reasons.append("Artiste souvent écouté à ce moment")
+        for (kind, label), count in sorted(associated.get(key, {}).items(), key=lambda item: -item[1])[:2]:
+            gain += min(4.0, log1p(count) + (2.5 if kind == 0 else 0.5))
+            reasons.append(f"Écouté pendant · {label}" if kind == 0 else f"Période associée à · {label}")
         forgotten = (
             overall.total_positive >= 2 and overall.signal() > 0
             and now - overall.last_positive > 90 * 86400

@@ -259,6 +259,7 @@ const djHistory = new Map();
 let djQueue = [];
 let djRevision = 0;
 let djMoment = "";
+let djPresent = [];
 
 get("dj-add").onclick = () => {
   const parent = get("dj-guests");
@@ -324,7 +325,7 @@ function renderDj() {
             method: "POST",
             headers: {"Content-Type": "application/json"},
             body: JSON.stringify({
-              track_id: track.id, moment: djMoment,
+              track_id: track.id, moment: djMoment, guests: djPresent,
               action: label === "Joué" ? "played" : "skipped",
             }),
           });
@@ -387,6 +388,7 @@ async function composeDj() {
         context: get("dj-context").value.trim(),
         profile: get("dj-profile").value || undefined,
         local_time: localTime(),
+        phase: get("dj-phase").value,
         length: Number(get("dj-length").value),
         guests,
         excluded: [...djHistory.keys()],
@@ -394,9 +396,10 @@ async function composeDj() {
     });
     if (revision !== djRevision) return;
     djMoment = result.moment;
+    djPresent = guests.map(guest => guest.name);
     djQueue = result.queue.filter(item => !djHistory.has(item.track.id));
     get("dj-status").textContent = djQueue.length ?
-      `${djMoment}${result.inferred ? " · ambiance estimée d’après l’heure" : " · ambiance ajustée"} · ${djQueue.length} titre(s).` : "Aucun autre morceau disponible pour cette session.";
+      `${djMoment}${result.inferred ? " · ambiance estimée d’après l’heure" : " · ambiance ajustée"} · ${djQueue.length} titre(s).${result.phases.length ? ` · ${result.phases.join(" / ")}` : ""}` : "Aucun autre morceau disponible pour cette session.";
     renderDj();
   } catch (error) {
     if (revision === djRevision) get("dj-status").textContent = error.message;
@@ -405,4 +408,59 @@ async function composeDj() {
   }
 }
 
+function timelineRow(entry = {}) {
+  const row = element("fieldset");
+  row.className = "filters";
+  const typeLabel = element("label", "Type de repère");
+  const kind = element("select");
+  kind.name = "kind";
+  kind.append(new Option("Phase de vie", "phase"), new Option("Période associée à une personne", "person"));
+  kind.value = entry.kind || "phase";
+  typeLabel.append(kind);
+  row.append(typeLabel);
+  for (const [name, label, type] of [
+    ["label", "Nom de la phase ou pseudo", "text"], ["start", "Début", "date"], ["end", "Fin (facultative)", "date"],
+  ]) {
+    const wrapper = element("label", label);
+    const input = element("input");
+    input.name = name;
+    input.type = type;
+    input.value = entry[name] || "";
+    input.required = name !== "end";
+    if (type === "text") input.maxLength = 60;
+    wrapper.append(input);
+    row.append(wrapper);
+  }
+  row.append(djAction("Retirer le repère", () => row.remove()));
+  return row;
+}
+
+function renderTimeline(entries) {
+  get("timeline-entries").replaceChildren(...entries.map(timelineRow));
+  const phases = [...new Set(entries.filter(entry => entry.kind === "phase").map(entry => entry.label))];
+  options("dj-phase", phases.map(phase => [phase, phase]), "Automatique");
+}
+
+get("timeline-add").onclick = () => {
+  const container = get("timeline-entries");
+  if (container.children.length < 200) container.append(timelineRow());
+};
+
+get("timeline").onsubmit = async event => {
+  event.preventDefault();
+  const entries = [...get("timeline-entries").children].map(row =>
+    Object.fromEntries([...row.querySelectorAll("input, select")].map(input => [input.name, input.value])));
+  try {
+    const saved = await api("/api/timeline", {
+      method: "PUT", headers: {"Content-Type": "application/json"}, body: JSON.stringify(entries),
+    });
+    renderTimeline(saved);
+    get("timeline-status").textContent = `${saved.length} repère(s) enregistré(s).`;
+    if (view === "dj") composeDj();
+  } catch (error) {
+    get("timeline-status").textContent = error.message;
+  }
+};
+
+api("/api/timeline").then(renderTimeline).catch(error => { get("timeline-status").textContent = error.message; });
 refresh().then(composeDj).catch(error => { get("status").textContent = error.message; });

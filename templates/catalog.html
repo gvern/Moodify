@@ -38,6 +38,18 @@
       </form>
       <p id="history-status" role="status"></p>
     </details>
+    <details>
+      <summary>Chronologie d’écoute</summary>
+      <form id="timeline">
+        <p>Ajoute quelques phases de vie ou périodes associées à des personnes. Les dates relient les écoutes à ces repères, sans présumer qui était là à chaque écoute.</p>
+        <div id="timeline-entries"></div>
+        <div class="row">
+          <button type="button" id="timeline-add">Ajouter un repère</button>
+          <button>Enregistrer</button>
+        </div>
+      </form>
+      <p id="timeline-status" role="status"></p>
+    </details>
     <p id="status" role="status"></p>
     <section id="browse" hidden>
       <div class="filters">
@@ -70,6 +82,7 @@
         <label for="dj-context">Quel est le moment ?</label>
         <input id="dj-context" maxlength="300" placeholder="Apéro, jazz calme pour commencer">
         <div class="filters">
+          <label>Phase de vie<select id="dj-phase"><option value="">Automatique</option></select></label>
           <label>Énergie<select id="dj-profile">
             <option value="">Automatique</option>
             <option value="steady">Stable</option>

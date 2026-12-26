@@ -54,3 +54,11 @@ Spotify fournit les heures de fin en UTC. Moodify estime l’heure de début à 
 Le classement estime des affinités au niveau du morceau et de l’artiste, globalement et par moment de la journée. Les écoutes récentes pèsent davantage. Un passage explicite et rapide est un signal négatif, tandis qu’une écoute courte sans signal clair reste neutre. Un morceau ancien bien écouté peut revenir comme redécouverte. Les titres écoutés suffisamment longtemps mais absents des likes et playlists peuvent aussi réapparaître. Les retours **Joué** et **Passer** continuent d’ajuster le classement local. Spotify ne transmet pas les nouvelles écoutes automatiquement à cette version de Moodify. Un nouveau lot d’export peut compléter l’historique.
 
 Pour tester sur des données fictives, importe `demo/Streaming_History_Audio_demo.json` avec le formulaire Historique. Les fichiers de démonstration peuvent être utilisés séparément de la bibliothèque réelle dans une base de test.
+
+## Chronologie et personnes
+
+Dans **Chronologie d’écoute**, ajoute des dates pour une phase de vie ou une période associée à une personne. La fin est inclusive. Une fin vide laisse le repère ouvert. Moodify rapproche ces repères des dates d’écoute du fichier Spotify. Le mode DJ tient compte d’une phase en cours s’il y en a une. En sélectionnant une ancienne phase, tu peux aussi retrouver les morceaux qui l’ont accompagnée.
+
+Quand tu indiques les personnes présentes, le classement peut utiliser les périodes historiques associées à ces personnes et les retours des sessions où le même groupe était renseigné. Un retour caractérise le set du groupe, sans attribuer un avis individuel. Les associations historiques proviennent des repères saisis et ne confirment pas la présence à une écoute précise. Utilise des pseudonymes distincts pour les personnes qui portent le même prénom.
+
+L’ambiance et l’énergie du morceau sont alimentées en priorité par les étiquettes. À défaut, un nom de playlist comprenant une étiquette explicite comme « calme » ou « dansant » peut fournir un indice, signalé dans la file. En cas d’indices contradictoires, l’énergie reste inconnue. Cette estimation n’analyse pas l’audio.

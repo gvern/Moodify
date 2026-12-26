@@ -37,6 +37,15 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, pl
             continue
         labels = tags.get(track["id"], {})
         moods = terms(labels.get("moods", []))
+        inferred_mood = False
+        if not moods:
+            hints = {
+                word for key in track["playlists"] if key in playlists
+                for word in normalize(playlists[key]).split() if word in ENERGY
+            }
+            if hints and len({ENERGY[hint] for hint in hints}) == 1:
+                moods = hints
+                inferred_mood = True
         features = terms([
             track["title"], track["artist"], track["album"],
             *labels.get("genres", []), labels.get("language", ""),
@@ -47,6 +56,10 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, pl
         levels = [ENERGY[mood] for mood in moods if mood in ENERGY]
         level = sum(levels) / len(levels) if levels else None
         reasons = context_by_id.get(track["id"], [])
+        if inferred_mood:
+            history_mood_hint = ["Ambiance estimée d’après les playlists"]
+        else:
+            history_mood_hint = []
         matching_playlists = [
             playlists[key] for key in track["playlists"]
             if key in playlists and context_words & set(normalize(playlists[key]).split())
@@ -63,7 +76,7 @@ def build_set(tracks, tags, context, guests, profile, length, excluded=(), *, pl
         )
         candidates.append((
             track, matches, level, reasons, matching_playlists, preference, variation,
-            historical, history_reasons, forgotten, familiar,
+            historical, [*history_reasons, *history_mood_hint], forgotten, familiar,
         ))
 
     queue = []
