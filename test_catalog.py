@@ -23,7 +23,8 @@ class CatalogTest(unittest.TestCase):
 
     def test_import_audit_and_recommendation(self):
         self.assertEqual(self.client.get("/").status_code, 200)
-        self.assertEqual(self.client.get("/assets/catalog.js").status_code, 200)
+        with self.client.get("/assets/catalog.js") as asset:
+            self.assertEqual(asset.status_code, 200)
         self.assertEqual(self.demo().json["tracks"], 3)
         data = self.client.get("/api/catalog").json
         self.assertEqual(data["audit"]["liked"], 3)
@@ -41,6 +42,31 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(self.client.get("/api/recommend?q=francais").json, [])
         self.demo()
         self.assertEqual(self.client.get("/api/catalog").json["audit"]["genre"], 2)
+
+    def test_dj_respects_group_preferences_and_live_exclusions(self):
+        self.demo()
+        tracks = self.client.get("/api/catalog").json["catalog"]["tracks"]
+        jazz = [track["id"] for track in tracks if track["artist"] == "Trio des Aulnes"]
+        rock = next(track["id"] for track in tracks if track["artist"] == "Éclats")
+        for ids, genre, mood in [(jazz, "Jazz", "Calme"), ([rock], "Rock", "Énergique")]:
+            self.client.post("/api/tags", json={"ids": ids, "genres": [genre], "moods": [mood]})
+        session = {
+            "context": "dîner",
+            "profile": "rise",
+            "length": 3,
+            "guests": [
+                {"name": "Camille", "likes": ["jazz"], "avoid": []},
+                {"name": "Dominique", "likes": ["rock"], "avoid": []},
+            ],
+        }
+        queue = self.client.post("/api/dj", json=session).json
+        self.assertEqual(queue[0]["energy"], "Calme")
+        self.assertIn("Camille", queue[0]["guests"])
+        self.assertEqual({name for item in queue for name in item["guests"]}, {"Camille", "Dominique"})
+        session["guests"][0]["avoid"] = ["Éclats"]
+        session["excluded"] = [jazz[0]]
+        self.assertEqual([item["track"]["id"] for item in self.client.post("/api/dj", json=session).json], jazz[1:])
+        self.assertEqual(self.client.post("/api/dj", json={**session, "profile": []}).status_code, 400)
 
     def test_invalid_import_keeps_previous_catalog(self):
         self.demo()

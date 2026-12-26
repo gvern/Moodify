@@ -116,8 +116,10 @@ function render() {
   if (!data) return;
   const results = get("results");
   results.replaceChildren();
-  get("browse").hidden = view === "audit";
+  get("browse").hidden = view === "audit" || view === "dj";
+  get("dj").hidden = view !== "dj";
   get("more").hidden = true;
+  if (view === "dj") return;
   if (view === "audit") {
     renderAudit(results);
     return;
@@ -178,6 +180,7 @@ get("import").onsubmit = async event => {
     selected.clear();
     updateSelection();
     get("suggestions").replaceChildren();
+    resetDj();
     await refresh();
     get("status").textContent = `${result.tracks} entrées importées.`;
   } catch (error) {
@@ -223,3 +226,123 @@ get("recommend").onsubmit = async event => {
 };
 
 refresh().catch(error => { get("status").textContent = error.message; });
+
+const djHistory = new Map();
+let djQueue = [];
+let djRevision = 0;
+
+get("dj-add").onclick = () => {
+  const parent = get("dj-guests");
+  if (parent.children.length >= 20) return;
+  const guest = element("fieldset");
+  guest.className = "filters";
+  for (const [field, label, placeholder] of [
+    ["name", "Prénom ou pseudo", "Camille"],
+    ["likes", "Aime", "Jazz, soul, français"],
+    ["avoid", "Évite", "Techno"],
+  ]) {
+    const wrapper = element("label", label);
+    const input = element("input");
+    input.dataset.field = field;
+    input.placeholder = placeholder;
+    input.maxLength = field === "name" ? 60 : 1000;
+    input.required = field === "name";
+    wrapper.append(input);
+    guest.append(wrapper);
+  }
+  const remove = element("button", "Retirer cette personne");
+  remove.type = "button";
+  remove.onclick = () => guest.remove();
+  guest.append(remove);
+  parent.append(guest);
+  guest.querySelector("input").focus();
+};
+
+function djAction(label, action) {
+  const button = element("button", label);
+  button.type = "button";
+  button.onclick = action;
+  return button;
+}
+
+function renderDj() {
+  const queue = get("dj-queue");
+  queue.replaceChildren();
+  djQueue.forEach((item, index) => {
+    const row = element("li");
+    const {track, reasons, guests, energy} = item;
+    const matches = [...reasons];
+    if (guests.length) matches.push(`Affinités : ${guests.join(", ")}`);
+    if (energy) matches.push(`Énergie : ${energy.toLowerCase()}`);
+    const card = trackCard(track, matches.length ? matches : ["Correspondance à confirmer"]);
+    const actions = element("div");
+    actions.className = "dj-actions";
+    if (index > 0) {
+      actions.append(djAction("Remonter", () => {
+        [djQueue[index - 1], djQueue[index]] = [djQueue[index], djQueue[index - 1]];
+        renderDj();
+      }));
+    }
+    for (const label of index === 0 ? ["Joué", "Passer"] : ["Passer"]) {
+      actions.append(djAction(label, () => {
+        djHistory.set(track.id, label);
+        djQueue.splice(index, 1);
+        renderDj();
+        get("dj-status").textContent = djQueue.length ?
+          `${djQueue.length} titre(s) à suivre.` : "Fin de la file. Tu peux composer la suite.";
+      }));
+    }
+    card.append(actions);
+    row.append(card);
+    queue.append(row);
+  });
+  get("dj-reset").hidden = !djHistory.size && !djQueue.length;
+}
+
+function resetDj() {
+  djRevision++;
+  djHistory.clear();
+  djQueue = [];
+  get("dj-build").disabled = false;
+  get("dj-status").textContent = "";
+  renderDj();
+}
+
+get("dj-reset").onclick = resetDj;
+get("dj-form").onsubmit = async event => {
+  event.preventDefault();
+  const revision = ++djRevision;
+  const guests = [...get("dj-guests").children].map(row => {
+    const fields = Object.fromEntries([...row.querySelectorAll("input")].map(input => [input.dataset.field, input.value.trim()]));
+    return {
+      name: fields.name,
+      likes: fields.likes.split(",").map(value => value.trim()).filter(Boolean),
+      avoid: fields.avoid.split(",").map(value => value.trim()).filter(Boolean),
+    };
+  });
+  const button = get("dj-build");
+  button.disabled = true;
+  get("dj-status").textContent = "Composition en cours…";
+  try {
+    const queue = await api("/api/dj", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        context: get("dj-context").value.trim(),
+        profile: get("dj-profile").value,
+        length: Number(get("dj-length").value),
+        guests,
+        excluded: [...djHistory.keys()],
+      }),
+    });
+    if (revision !== djRevision) return;
+    djQueue = queue.filter(item => !djHistory.has(item.track.id));
+    get("dj-status").textContent = djQueue.length ?
+      `${djQueue.length} titre(s) à suivre.` : "Aucun morceau disponible pour cette session.";
+    renderDj();
+  } catch (error) {
+    if (revision === djRevision) get("dj-status").textContent = error.message;
+  } finally {
+    if (revision === djRevision) button.disabled = false;
+  }
+};

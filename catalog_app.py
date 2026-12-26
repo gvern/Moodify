@@ -8,6 +8,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request
 
+from dj import PROFILES, build_set
 from library import audit, parse_exports, rank
 
 
@@ -96,6 +97,42 @@ def create_app(database=None):
         with connect() as connection:
             catalog, tags = load(connection)
         return jsonify(rank(catalog["tracks"], tags, request.args.get("q", "")[:300]))
+
+    @app.post("/api/dj")
+    def dj():
+        data = request.get_json()
+        if not isinstance(data, dict):
+            return jsonify(error="Session invalide."), 400
+        context = data.get("context", "")
+        profile = data.get("profile", "steady")
+        length = data.get("length", 12)
+        guests = data.get("guests", [])
+        excluded = data.get("excluded", [])
+        if (
+            not isinstance(context, str) or len(context) > 300
+            or not isinstance(profile, str) or profile not in PROFILES
+            or type(length) is not int or not 1 <= length <= 40
+            or not isinstance(guests, list) or len(guests) > 20
+            or not isinstance(excluded, list) or len(excluded) > 2000
+            or any(not isinstance(key, str) for key in excluded)
+        ):
+            return jsonify(error="Session invalide."), 400
+        for guest in guests:
+            if (
+                not isinstance(guest, dict)
+                or not isinstance(guest.get("name"), str)
+                or not 1 <= len(guest["name"].strip()) <= 60
+                or any(
+                    not isinstance(guest.get(field), list)
+                    or len(guest[field]) > 30
+                    or any(not isinstance(value, str) or len(value) > 80 for value in guest[field])
+                    for field in ("likes", "avoid")
+                )
+            ):
+                return jsonify(error="Préférences d’invité invalides."), 400
+        with connect() as connection:
+            catalog, tags = load(connection)
+        return jsonify(build_set(catalog["tracks"], tags, context, guests, profile, length, excluded))
 
     @app.errorhandler(413)
     def too_large(_):

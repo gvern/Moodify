@@ -148,7 +148,7 @@ def audit(catalog, tags):
     }
 
 
-def rank(tracks, tags, query):
+def rank(tracks, tags, query, *, limit=10):
     words = set(normalize(query).split())
     if not words:
         return []
@@ -185,4 +185,4 @@ def rank(tracks, tags, query):
         if score:
             matches.append((score, track["liked"], track, reasons))
     matches.sort(key=lambda result: (result[0], result[1]), reverse=True)
-    return [{"track": track, "reasons": reasons} for _, _, track, reasons in matches[:10]]
+    return [{"track": track, "reasons": reasons} for _, _, track, reasons in matches[:limit]]

@@ -43,3 +43,9 @@ article small { display: block; margin-top: .2rem; }
 #more { margin-block: 1rem; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 480px) { main { margin-top: 1.25rem; } .track { grid-template-columns: auto 1fr; } .track a { grid-column: 2; } }
+#dj-context { display: block; width: 100%; margin-top: .35rem; }
+#dj fieldset { border: 1px solid var(--border); border-radius: .65rem; }
+#dj fieldset button { align-self: end; }
+#dj-queue { padding-left: 1.65rem; }
+.dj-actions { grid-column: 2 / -1; display: flex; flex-wrap: wrap; gap: .45rem; }
+[hidden] { display: none !important; }

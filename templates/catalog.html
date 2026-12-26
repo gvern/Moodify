@@ -18,6 +18,7 @@
     <nav aria-label="Vues de la bibliothèque">
       <button data-view="tracks" aria-pressed="true">Titres</button>
       <button data-view="albums" aria-pressed="false">Albums</button>
+      <button data-view="dj" aria-pressed="false">Mode DJ</button>
       <button data-view="audit" aria-pressed="false">Audit</button>
     </nav>
     <details>
@@ -49,6 +50,32 @@
           <button type="button" id="clear">Vider la sélection</button>
         </form>
       </details>
+    </section>
+    <section id="dj" hidden aria-labelledby="dj-title">
+      <h2 id="dj-title">Préparer un set</h2>
+      <form id="dj-form">
+        <label for="dj-context">Quel est le moment ?</label>
+        <input id="dj-context" maxlength="300" placeholder="Apéro, jazz calme pour commencer">
+        <div class="filters">
+          <label>Énergie<select id="dj-profile">
+            <option value="steady">Stable</option>
+            <option value="soft">Calme</option>
+            <option value="rise">Montée progressive</option>
+            <option value="high">Énergique</option>
+          </select></label>
+          <label>Nombre de titres<input id="dj-length" type="number" value="12" min="1" max="40" required></label>
+        </div>
+        <h3>Qui est là ?</h3>
+        <p>Indique les genres, artistes, langues ou ambiances que chacun aime ou souhaite éviter.</p>
+        <div id="dj-guests"></div>
+        <div class="row">
+          <button type="button" id="dj-add">Ajouter une personne</button>
+          <button id="dj-build">Composer le set</button>
+        </div>
+      </form>
+      <p id="dj-status" role="status"></p>
+      <ol id="dj-queue" aria-label="Ordre de passage"></ol>
+      <button id="dj-reset" type="button" hidden>Nouvelle session</button>
     </section>
     <section id="results" aria-label="Résultats"></section>
     <button id="more" hidden>Afficher plus</button>
