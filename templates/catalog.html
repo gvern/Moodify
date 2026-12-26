@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moodify</title>
+  <link rel="stylesheet" href="/assets/catalog.css">
+  <script defer src="/assets/catalog.js"></script>
+</head>
+<body>
+  <main>
+    <header><h1>Moodify</h1><p>Ta collection, à portée d’écoute.</p></header>
+    <nav aria-label="Vues de la bibliothèque">
+      <button data-view="dj" aria-pressed="true">Mode DJ</button>
+      <button data-view="tracks" aria-pressed="false">Titres</button>
+      <button data-view="albums" aria-pressed="false">Albums</button>
+      <button data-view="audit" aria-pressed="false">Audit</button>
+    </nav>
+    <p id="status" role="status"></p>
+    <section id="browse" hidden>
+    <form id="recommend">
+      <label for="moment">Qu’as-tu envie d’écouter ?</label>
+      <div class="row"><input id="moment" placeholder="Jazz instrumental calme pour dîner" maxlength="300" required><button>Proposer</button></div>
+    </form>
+    <div id="suggestions" aria-live="polite"></div>
+
+      <div class="filters">
+        <label>Titre, artiste, album<input id="search" type="search"></label>
+        <label>Genre<select id="genre"></select></label>
+        <label>Langue<select id="language"></select></label>
+        <label>Collection<select id="source"></select></label>
+      </div>
+      <details id="tagger">
+        <summary>Étiqueter les titres sélectionnés <span id="selected"></span></summary>
+        <form id="tags">
+          <p>Les champs vides gardent leur valeur. Saisis « − » (ou « - ») pour effacer une étiquette.</p>
+          <div class="filters">
+            <label>Genre(s), séparés par des virgules<input id="tag-genres" placeholder="Jazz, bebop"></label>
+            <label>Langue chantée<input id="tag-language" placeholder="Français ou Instrumental"></label>
+            <label>Ambiances, séparées par des virgules<input id="tag-moods" placeholder="Calme, énergique"></label>
+          </div>
+          <button>Appliquer</button>
+          <button type="button" id="clear">Vider la sélection</button>
+        </form>
+      </details>
+    </section>
+    <section id="dj" aria-labelledby="dj-title">
+      <h2 id="dj-title">À écouter maintenant</h2>
+      <p id="dj-status" role="status"></p>
+      <section id="dj-hero" hidden aria-label="Premier morceau">
+        <p id="dj-next-label">En tête du set</p>
+        <h3 id="dj-next-title"></h3>
+        <p id="dj-next-artist"></p>
+        <div class="row"><button id="dj-play" class="primary" type="button">Lancer le set</button>
+          <label class="service">Service<select id="service">
+            <option value="spotify">Spotify</option><option value="apple">Apple Music</option>
+            <option value="deezer">Deezer</option><option value="youtube">YouTube Music</option>
+          </select></label>
+        </div>
+        <div class="row quick-actions">
+          <button type="button" data-energy="soft">Plus calme</button>
+          <button type="button" data-energy="high">Plus énergique</button>
+        </div>
+        <p id="playback-status" role="status"></p>
+      </section>
+      <ol id="dj-queue" aria-label="Ordre de passage"></ol>
+      <details>
+      <summary>Ajuster l’ambiance et les invités</summary>
+      <form id="dj-form">
+        <label for="dj-context">Quel est le moment ?</label>
+        <input id="dj-context" maxlength="300" placeholder="Apéro, jazz calme pour commencer">
+        <div class="filters">
+          <label>Phase de vie<select id="dj-phase"><option value="">Automatique</option></select></label>
+          <label>Énergie<select id="dj-profile">
+            <option value="">Automatique</option>
+            <option value="steady">Stable</option>
+            <option value="soft">Calme</option>
+            <option value="rise">Montée progressive</option>
+            <option value="high">Énergique</option>
+          </select></label>
+          <label>Nombre de titres<input id="dj-length" type="number" value="12" min="1" max="40" required></label>
+        </div>
+        <h3>Qui est là ?</h3>
+        <p>Indique les genres, artistes, langues ou ambiances que chacun aime ou souhaite éviter.</p>
+        <div id="dj-guests"></div>
+        <div class="row">
+          <button type="button" id="dj-add">Ajouter une personne</button>
+          <button id="dj-build">Ajuster le set</button>
+        </div>
+      </form>
+      </details>
+      <button id="dj-reset" type="button" hidden>Nouvelle session</button>
+    </section>
+    <section id="results" aria-label="Résultats"></section>
+    <button id="more" hidden>Afficher plus</button>
+    <details id="settings">
+      <summary>Bibliothèque et services</summary>
+      <p id="spotify-status"></p>
+      <a id="spotify-connect" href="/api/playback/spotify/connect" hidden>Connecter Spotify</a>
+      <button id="spotify-disconnect" type="button" hidden>Déconnecter Spotify</button>
+    <details>
+      <summary>Importer une bibliothèque</summary>
+      <form id="import">
+        <p>Sélectionne ensemble YourLibrary.json et les fichiers Playlist*.json. L’import remplace l’inventaire courant et conserve les étiquettes des titres identifiés.</p>
+        <input aria-label="Fichiers Spotify" id="files" type="file" accept=".json,application/json" multiple required>
+        <button>Importer</button>
+      </form>
+    </details>
+    <details>
+      <summary>Importer l’historique d’écoute</summary>
+      <form id="history-import">
+        <p>Sélectionne les fichiers Spotify Streaming_History_Audio_*.json. Tu peux les importer en plusieurs lots.</p>
+        <input aria-label="Fichiers d’historique Spotify" id="history-files" type="file" accept=".json,application/json" multiple required>
+        <button>Ajouter à l’historique</button>
+      </form>
+      <p id="history-status" role="status"></p>
+    </details>
+    <details>
+      <summary>Chronologie d’écoute</summary>
+      <form id="timeline">
+        <p>Ajoute quelques phases de vie ou périodes associées à des personnes. Les dates relient les écoutes à ces repères, sans présumer qui était là à chaque écoute.</p>
+        <div id="timeline-entries"></div>
+        <div class="row">
+          <button type="button" id="timeline-add">Ajouter un repère</button>
+          <button>Enregistrer</button>
+        </div>
+      </form>
+      <p id="timeline-status" role="status"></p>
+    </details>
+    </details>
+  </main>
+</body>
+</html>

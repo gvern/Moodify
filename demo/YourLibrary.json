@@ -1,0 +1,8 @@
+{
+  "tracks": [
+    {"artist":"Trio des Aulnes","album":"Lueurs","track":"Après la pluie","uri":"spotify:track:DEMO000000000000000001"},
+    {"artist":"Trio des Aulnes","album":"Lueurs","track":"Fenêtre ouverte","uri":"spotify:track:DEMO000000000000000002"},
+    {"artist":"Éclats","album":"Hors saison","track":"Plein vent","uri":"spotify:track:DEMO000000000000000003"}
+  ],
+  "albums": [{"artist":"Trio des Aulnes","album":"Lueurs","uri":"spotify:album:DEMO000000000000000004"}]
+}
